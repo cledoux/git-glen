@@ -1,11 +1,16 @@
-// Package gitcfg provides zero-subprocess Git repository discovery and [glen]
+// Package gitcfg provides fast Git repository discovery and [glen]
 // configuration loading for both CLI commands and latency-sensitive agent hooks.
+// Standard files-backend repositories are inspected with zero subprocesses;
+// reftable repositories fall back to bounded git subprocesses for ref lookups.
 package gitcfg
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // State classifies how a Git repository relates to glen.
@@ -27,6 +32,10 @@ const (
 	LayoutSubdir = "subdir"
 
 	DefaultSubdirWorktreesDir = ".worktrees"
+
+	reftableInvalidHead   = "ref: refs/heads/.invalid"
+	reftableInvalidBranch = ".invalid"
+	reftableGitTimeout    = 2 * time.Second
 )
 
 // Repo describes the enclosing Git repository and checkout discovered from a
@@ -156,8 +165,10 @@ func Discover(path string) (Repo, bool) {
 func Load(repo Repo) Config {
 	globalRaw := loadGlobalSection()
 	var repoRaw rawSection
+	var repoConfigData []byte
 	if repo.CommonDir != "" {
 		if data, err := os.ReadFile(filepath.Join(repo.CommonDir, "config")); err == nil {
+			repoConfigData = data
 			repoRaw = parseGlenSection(data)
 		}
 	}
@@ -204,7 +215,8 @@ func Load(repo Repo) Config {
 		defBranch = repoRaw.defaultBranch
 	}
 	if defBranch == "" {
-		defBranch = probeDefaultBranchFast(repo.CommonDir, isImplicitBare || layout == LayoutBare)
+		isReftable := hasReftableExtension(repoConfigData) || isReftableHead(repo.CommonDir)
+		defBranch = probeDefaultBranchFast(repo.CommonDir, isImplicitBare || layout == LayoutBare, isReftable)
 	}
 
 	protectMain := initialized
@@ -247,7 +259,10 @@ func LoadGlobal() Config {
 }
 
 // ReadHeadBranch reads the symbolic branch name from a gitDir's HEAD file
-// (e.g. "main" from "ref: refs/heads/main"). Returns ("", false) when detached or unreadable.
+// (e.g. "main" from "ref: refs/heads/main"). For reftable repositories whose
+// stub HEAD contains the Git placeholder "ref: refs/heads/.invalid", it falls
+// back to a bounded `git symbolic-ref --short HEAD` subprocess. Returns
+// ("", false) when detached, unreadable, or git is unavailable.
 func ReadHeadBranch(gitDir string) (string, bool) {
 	if gitDir == "" {
 		return "", false
@@ -257,7 +272,10 @@ func ReadHeadBranch(gitDir string) (string, bool) {
 		return "", false
 	}
 	ref := strings.TrimSpace(string(data))
-	if b, ok := strings.CutPrefix(ref, "ref: refs/heads/"); ok && b != "" {
+	if ref == reftableInvalidHead {
+		return readHeadBranchGit(gitDir)
+	}
+	if b, ok := strings.CutPrefix(ref, "ref: refs/heads/"); ok && b != "" && b != reftableInvalidBranch {
 		return b, true
 	}
 	return "", false
@@ -350,15 +368,18 @@ func deriveBaseDir(commonDir, fallback string) string {
 	return fallback
 }
 
-func probeDefaultBranchFast(commonDir string, isBare bool) string {
+func probeDefaultBranchFast(commonDir string, isBare, isReftable bool) string {
 	if commonDir == "" {
 		return "main"
+	}
+	if isReftable {
+		return probeDefaultBranchReftable(commonDir, isBare)
 	}
 
 	// 1. Check refs/remotes/origin/HEAD symbolic ref file
 	if data, err := os.ReadFile(filepath.Join(commonDir, "refs", "remotes", "origin", "HEAD")); err == nil {
 		ref := strings.TrimSpace(string(data))
-		if b, ok := strings.CutPrefix(ref, "ref: refs/remotes/origin/"); ok && b != "" {
+		if b, ok := strings.CutPrefix(ref, "ref: refs/remotes/origin/"); ok && b != "" && b != reftableInvalidBranch {
 			return b
 		}
 	}
@@ -397,6 +418,76 @@ func probeDefaultBranchFast(commonDir string, isBare bool) string {
 		return b
 	}
 	return "main"
+}
+
+func probeDefaultBranchReftable(commonDir string, isBare bool) string {
+	// 1. Check refs/remotes/origin/HEAD symbolic ref via git.
+	if ref, ok := runGitQuick(commonDir, "symbolic-ref", "refs/remotes/origin/HEAD"); ok {
+		if b, ok := strings.CutPrefix(ref, "refs/remotes/origin/"); ok && b != "" && b != reftableInvalidBranch {
+			return b
+		}
+	}
+
+	branches := make(map[string]bool)
+	if out, ok := runGitQuick(commonDir, "for-each-ref", "--format=%(refname:short)", "refs/heads/"); ok && out != "" {
+		for _, line := range strings.Split(out, "\n") {
+			if b := strings.TrimSpace(line); b != "" && b != reftableInvalidBranch {
+				branches[b] = true
+			}
+		}
+	}
+
+	// 2. In bare repositories, .bare/HEAD tracks the default branch unless it points
+	// to an unborn ref while real branches exist under refs/heads/.
+	headBranch, hasHead := readHeadBranchGit(commonDir)
+	if isBare && hasHead {
+		if branches[headBranch] || len(branches) == 0 {
+			return headBranch
+		}
+	}
+
+	// 3. Prefer standard default branch refs when present, falling back to HEAD and "main".
+	for _, candidate := range []string{"main", "master", "trunk"} {
+		if branches[candidate] {
+			return candidate
+		}
+	}
+	if hasHead {
+		return headBranch
+	}
+	return "main"
+}
+
+func isReftableHead(gitDir string) bool {
+	if gitDir == "" {
+		return false
+	}
+	data, err := os.ReadFile(filepath.Join(gitDir, "HEAD"))
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(string(data)) == reftableInvalidHead
+}
+
+func runGitQuick(gitDir string, args ...string) (string, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), reftableGitTimeout)
+	defer cancel()
+
+	fullArgs := append([]string{"--git-dir=" + gitDir}, args...)
+	cmd := exec.CommandContext(ctx, "git", fullArgs...)
+	out, err := cmd.Output()
+	if err != nil {
+		return "", false
+	}
+	return strings.TrimSpace(string(out)), true
+}
+
+func readHeadBranchGit(gitDir string) (string, bool) {
+	b, ok := runGitQuick(gitDir, "symbolic-ref", "--short", "HEAD")
+	if !ok || b == "" || b == reftableInvalidBranch {
+		return "", false
+	}
+	return b, true
 }
 
 func loadGlobalSection() rawSection {
@@ -458,10 +549,7 @@ func mergeRawSection(dst *rawSection, src rawSection) {
 	}
 }
 
-func parseGlenSection(data []byte) rawSection {
-	var out rawSection
-	inGlen := false
-
+func logicalConfigLines(data []byte) []string {
 	rawLines := strings.Split(string(data), "\n")
 	var logicalLines []string
 	var cont strings.Builder
@@ -484,8 +572,43 @@ func parseGlenSection(data []byte) rawSection {
 	if cont.Len() > 0 {
 		logicalLines = append(logicalLines, cont.String())
 	}
+	return logicalLines
+}
 
-	for _, line := range logicalLines {
+func hasReftableExtension(data []byte) bool {
+	if len(data) == 0 {
+		return false
+	}
+	inExt := false
+	for _, line := range logicalConfigLines(data) {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
+			header := strings.TrimSpace(trimmed[1 : len(trimmed)-1])
+			inExt = strings.EqualFold(header, "extensions")
+			continue
+		}
+		if !inExt {
+			continue
+		}
+		if eq := strings.IndexByte(trimmed, '='); eq >= 0 {
+			key := strings.ToLower(strings.TrimSpace(trimmed[:eq]))
+			val := strings.TrimSpace(unquoteConfigValue(strings.TrimSpace(trimmed[eq+1:])))
+			if key == "refstorage" && strings.EqualFold(val, "reftable") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func parseGlenSection(data []byte) rawSection {
+	var out rawSection
+	inGlen := false
+
+	for _, line := range logicalConfigLines(data) {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
 			continue
