@@ -7,8 +7,8 @@ description: Conduct a structured end-of-session retrospective, persist durable 
 
 Use this skill when `/retro` is invoked to conduct an end-of-session
 retrospective, review trajectory successes and friction points, audit installed
-skills for potential improvements, persist durable context across memory and
-project files, and establish a clear roadmap before clearing session context.
+skills for potential improvements, propose durable context updates, and verify a
+clean repository state before clearing session context.
 
 ______________________________________________________________________
 
@@ -20,9 +20,9 @@ ______________________________________________________________________
    - Summarize the concrete deliverables, code modifications, and architectural
      decisions completed during the session.
 1. **Review Conversations & PR Review Comments**:
-   - Inspect all code review conversations and discussions across GitHub PR
-     comments (`gh api repos/<owner>/<repo>/pulls/<pr>/comments`), inline review
-     threads, or issue discussions.
+   - Inspect code review conversations and discussions across GitHub PR comments
+     (`gh api repos/<owner>/<repo>/pulls/<pr>/comments`), inline review threads,
+     or issue discussions.
    - Capture reviewer feedback, design discussions, and debate threads that
      occurred during the review cycle.
 1. **What Went Well**:
@@ -39,11 +39,11 @@ ______________________________________________________________________
      failures, coverage regressions, environment mismatches, or command stalls.
 1. **Analyze Review Comment Discussions**:
    - For any reviewer critiques, course corrections, or misunderstandings
-     surfaced in PR/CL review comments, evaluate what led to the divergence and
-     how future sessions can align faster.
+     surfaced in PR review comments, evaluate what led to the divergence and how
+     future sessions can align faster.
 1. **Root-Cause & Prevention**:
    - For every major friction point, identify the root cause and formulate a
-     concrete rule or workflow adjustment to prevent recurrence.
+     concrete rule, skill update, or workflow adjustment to prevent recurrence.
 
 ______________________________________________________________________
 
@@ -60,50 +60,77 @@ built-in skills, plugin skills, shared/system skills, and user-defined skills):
 1. **Differentiate Skill Mutability**:
    - **Local / User-Owned Skills** (`~/.gemini/config/skills/`,
      `~/.claude/skills/`, `.agents/skills/`, `.claude/skills/`, or a locally
-     checked-out plugin repository): Can be edited and improved directly in
-     place during the session. In a `glen`-initialized repository, always make
-     skill edits inside an isolated feature worktree (`<root>/<branch-name>/` in
-     `bare`, or `<repo>/.worktrees/<branch-name>/` in `subdir`), never directly
-     on the default branch.
+     checked-out plugin repository): Can be updated directly once approved. In a
+     `glen`-initialized repository, always make skill edits inside an isolated
+     feature worktree (`<root>/<branch-name>/` in `bare`, or
+     `<repo>/.worktrees/<branch-name>/` in `subdir`), never directly on the
+     default branch.
    - **Third-Party / Read-Only Skills** (built-in skills, external/system
      plugins, read-only mounts): Are read-only and **NOT directly updateable**.
-1. **Mandatory Action for Third-Party / Non-Updateable Skills**:
+1. **Action for Third-Party / Non-Updateable Skills**:
    - When friction points, subagent prompt gaps, or execution constraints are
      identified in third-party skills, **DO NOT** simply defer to hypothetical
      upstream bug reports or suggestions.
-   - **MANDATORY:** Formulate concrete, actionable operational rules, prompt
-     constraints, and workarounds, and **immediately persist them into durable
-     user memory** (`~/memory/default/preferences.md`,
-     `~/memory/default/topics/<topic>.md`, global agent instructions such as
-     `~/.gemini/GEMINI.md` or `~/.claude/CLAUDE.md`, or
-     `<worktree-path>/AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) in Phase 4. This
-     guarantees future agent sessions will automatically apply the workaround
-     without requiring user intervention.
+   - Formulate concrete, actionable operational rules, prompt constraints, or
+     workarounds and include them in the Phase 4 proposal for the appropriate
+     durable destination (personal agent memory when available, global agent
+     instructions, or repository instructions) so future sessions apply the
+     workaround automatically.
 
 ______________________________________________________________________
 
-### Phase 4: Durable Knowledge & Context Persistence
+### Phase 4: Proposal, Budget Check & Durable Persistence
 
-Ensure all valuable learnings, preferences, technical facts, and third-party
-skill workarounds are permanently recorded before session context is cleared:
+Before modifying any files, check whether anything durable warrants persistence,
+keep instruction files lean, route updates by scope, and get explicit user
+approval.
 
-| Knowledge Type                        | Target Destination                                                                                                | When to Update                                                           |
-| :------------------------------------ | :---------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------- |
-| **User Preferences & Workflow Rules** | `~/memory/default/preferences.md` or global agent instructions (`~/.gemini/GEMINI.md`, `~/.claude/CLAUDE.md`)     | New personal habits, commit styles, tooling preferences.                 |
-| **Third-Party Skill Workarounds**     | `~/memory/default/preferences.md`, `~/memory/default/topics/<topic>.md`, or global agent instructions             | Friction, prompt gaps, or constraints in read-only / third-party skills. |
-| **Project-Specific Knowledge**        | `~/memory/default/projects/<project>.md`                                                                          | Architecture, container build args, API URLs, credential paths.          |
-| **Repository Instructions**           | `<worktree-path>/AGENTS.md` (or `CLAUDE.md` / `GEMINI.md` per repo convention)                                    | Project-level conventions, architecture overview, build/run rules.       |
-| **Reusable Workflows**                | Plugin `skills/<name>/SKILL.md`, `~/.gemini/config/skills/<name>/SKILL.md`, or `~/.claude/skills/<name>/SKILL.md` | Extract multi-step runbooks into standalone slash-command skills.        |
+| Knowledge Type                     | Target Destination                                                                                                                                       | When to Update                                                                                          |
+| :--------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------ |
+| **Personal Habits & Local Quirks** | Active agent's persistent memory store (when available); otherwise global instructions (`~/.gemini/GEMINI.md`, `~/.claude/CLAUDE.md`)                    | Private preferences, local tooling quirks, personal commit/review habits.                               |
+| **Third-Party Skill Workarounds**  | Persistent memory store or global instructions (personal) / repo instructions (team-wide)                                                                | Friction, prompt gaps, or constraints in read-only or external skills.                                  |
+| **Private Project Context**        | Persistent project memory (when available)                                                                                                               | Local workspace paths, credential locations, non-shared runtime notes, ephemeral handoff context.       |
+| **Team-Shared Repo Conventions**   | `<worktree-path>/AGENTS.md` (or `CLAUDE.md` / `GEMINI.md` per repo convention)                                                                           | Durable architecture invariants, coding conventions, and build/test rules shared with all contributors. |
+| **Reusable Workflows**             | Plugin `skills/<name>/SKILL.md`, user skills (`~/.gemini/config/skills/`, `~/.claude/skills/`), or project skills (`.agents/skills/`, `.claude/skills/`) | Multi-step runbooks, tool chains, or procedures that belong behind on-demand loading.                   |
 
-1. **Execute Updates**:
-   - Modify or create the relevant memory files, topic guides, and repository
-     instructions (`AGENTS.md`, `CLAUDE.md`, or `GEMINI.md`).
+1. **Check the Signal Bar (No-Op Exit)**:
+   - If the session was routine and did not surface any reusable lessons,
+     instruction/skill fixes, or durable project facts, explain this briefly to
+     the user and skip directly to Phase 5 without proposing file edits.
+1. **Respect Context Budgets & Avoid Duplication**:
+   - **Prefer updating over adding**: Update, condense, or replace superseded
+     entries in an existing rule, skill, or memory file rather than creating a
+     parallel file or appending endlessly.
+   - **Guard always-on prompt budgets**: Always-on instruction files
+     (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, or pinned personal memory) are
+     loaded on every turn and may be truncated or demoted when oversized. If an
+     addition would bloat an always-on file, condense existing text or extract
+     multi-step procedures and tool runbooks into an on-demand **skill**
+     (`SKILL.md`) or scoped rule instead.
+   - **Follow host conventions**: Check the active agent's customization
+     conventions (directory layout, frontmatter schema, and documented size
+     limits) before creating new rules or skills.
+   - **Pick one canonical home**: Never duplicate the same personal preference
+     in both a persistent memory store and a global instruction file
+     (`~/.gemini/GEMINI.md` / `~/.claude/CLAUDE.md`).
+1. **Propose Changes & Wait for Approval**:
+   - **Do NOT modify configuration files, repository instructions, skills, or
+     commit changes before user approval.**
+   - Present a concise proposal outlining each target destination, the
+     classification (personal memory vs. shared rule vs. skill), the rationale,
+     and the exact planned additions or diffs.
+   - When the host supports reviewable proposal artifacts, write the proposal as
+     an artifact requesting user feedback; otherwise present a concise diff
+     summary directly in chat.
+1. **Execute Approved Updates**:
+   - Apply only the approved modifications to memory, global instructions,
+     repository files, or local skills.
    - In a `glen`-initialized repository (`bare` or `subdir`), tracked files on
      the default branch must **never** be edited directly; use an isolated
      feature worktree (`glen create <branch-name>`).
    - Format modified Markdown files cleanly with `mdformat` if available.
-   - If working copy changes are made to tracked repository files, commit and
-     ship them using the **`commit`** (`../commit/SKILL.md`) or **`shipit`**
+   - If approved changes modify tracked repository files, commit and ship them
+     using the **`commit`** (`../commit/SKILL.md`) or **`shipit`**
      (`../shipit/SKILL.md`) skill.
 
 ______________________________________________________________________
@@ -111,11 +138,15 @@ ______________________________________________________________________
 ### Phase 5: Roadmap & Next Session Handoff
 
 1. **Define Actionable Next Steps**:
-   - List concrete tasks and phases queued for the next agent session.
-1. **Verify Persistence**:
-   - Ensure the roadmap is recorded in `<worktree-path>/AGENTS.md` (or
-     `CLAUDE.md` / `GEMINI.md` per repo convention) and project memory so the
-     next agent is immediately oriented upon `/clear`.
+   - List concrete follow-up tasks and open decisions queued for the next
+     session.
+1. **Store Handoff State in the Right Place**:
+   - Record actionable follow-up work in the project's **issue tracker** (e.g.,
+     GitHub Issues) and/or **private project memory** (when available) so the
+     next session's `/prime` pairs live Git/PR state with tracked work items.
+   - **Do NOT** write transient session roadmaps or task checklists into tracked
+     repository instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`); keep
+     those strictly for durable project instructions.
 1. **Verify Repository State**:
    - Confirm `git -C <worktree-path> status` (or `jj status`) is clean before
      concluding the retrospective.
