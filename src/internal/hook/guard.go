@@ -130,7 +130,9 @@ func checkSpawnAutoIsolate(cwd string, sp SpawnAction) Decision {
 	}
 
 	repo, ok := gitcfg.Discover(cwd)
-	if !ok {
+	// Pure bare workspace roots have no working tree, so rewriting to
+	// workspace="share" would fail in Antigravity's Git worktree backend.
+	if !ok || repo.IsBareRoot {
 		return Decision{}
 	}
 	cfg := gitcfg.Load(repo)

@@ -18,8 +18,31 @@ func setupHookWorkspace(t *testing.T) string {
 			t.Fatalf("mkdir %s: %v", d, err)
 		}
 	}
+	if err := os.WriteFile(filepath.Join(root, ".git"), []byte("gitdir: ./.bare\n"), 0o644); err != nil {
+		t.Fatalf("write root .git: %v", err)
+	}
 	if err := os.WriteFile(filepath.Join(root, ".bare", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
 		t.Fatalf("write HEAD: %v", err)
+	}
+	for _, wt := range []struct {
+		id, rel, branch string
+	}{
+		{"main", "main", "main"},
+		{"x", "feat/x", "feat/x"},
+	} {
+		wtGitDir := filepath.Join(root, ".bare", "worktrees", wt.id)
+		if err := os.MkdirAll(wtGitDir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", wtGitDir, err)
+		}
+		if err := os.WriteFile(filepath.Join(wtGitDir, "commondir"), []byte("../..\n"), 0o644); err != nil {
+			t.Fatalf("write commondir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(wtGitDir, "HEAD"), []byte("ref: refs/heads/"+wt.branch+"\n"), 0o644); err != nil {
+			t.Fatalf("write worktree HEAD: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(wt.rel), ".git"), []byte("gitdir: "+wtGitDir+"\n"), 0o644); err != nil {
+			t.Fatalf("write worktree .git: %v", err)
+		}
 	}
 	return root
 }
@@ -253,6 +276,23 @@ func TestHookPreToolUseAgy_SpawnAutoIsolate(t *testing.T) {
 		})
 		if roOut != "" {
 			t.Errorf("read-only swarm worker got %q, want empty pass-through", roOut)
+		}
+	})
+
+	t.Run("SkipsPureBareWorkspaceRoot", func(t *testing.T) {
+		code, out, _ := runHookWith(t, args, map[string]any{
+			"workspacePaths": []string{root},
+			"toolCall": map[string]any{
+				"name": "invoke_subagent",
+				"args": map[string]any{
+					"TypeName": "self",
+					"Role":     "Auth Implementer",
+					"Prompt":   "Implement feature",
+				},
+			},
+		})
+		if code != 0 || out != "" {
+			t.Errorf("pure bare root spawn got code=%d stdout=%q, want 0 and empty pass-through", code, out)
 		}
 	})
 }

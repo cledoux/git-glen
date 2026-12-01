@@ -2,8 +2,12 @@ package hook
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"git-glen/internal/testutil"
 )
 
 // setupWorkspace builds a minimal on-disk bare layout. The guard only
@@ -223,15 +227,41 @@ func TestEvaluateSubdirLayout_AllowsNonDefaultBranchAndProtectMainFalse(t *testi
 	})
 }
 
+// addBareWorktree wires a synthetic linked worktree under a bare workspace root
+// with .git -> .bare/worktrees/<id>, commondir, and HEAD.
+func addBareWorktree(t *testing.T, root, id, relPath, head string) string {
+	t.Helper()
+	wtGitDir := filepath.Join(root, ".bare", "worktrees", id)
+	wtDir := filepath.Join(root, filepath.FromSlash(relPath))
+	for _, d := range []string{wtGitDir, wtDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", d, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(wtGitDir, "commondir"), []byte("../..\n"), 0o644); err != nil {
+		t.Fatalf("write commondir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(wtGitDir, "HEAD"), []byte(head), 0o644); err != nil {
+		t.Fatalf("write worktree HEAD: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(wtDir, ".git"), []byte("gitdir: "+wtGitDir+"\n"), 0o644); err != nil {
+		t.Fatalf("write worktree .git: %v", err)
+	}
+	return wtDir
+}
+
 func TestEvaluateSpawnAutoIsolate_InitializedAndReadOnlyAllowlist(t *testing.T) {
 	bareRoot := setupWorkspace(t, "ref: refs/heads/main\n")
+	bareMain := addBareWorktree(t, bareRoot, "main", "main", "ref: refs/heads/main\n")
+	bareFeat := addBareWorktree(t, bareRoot, "x", "feat/x", "ref: refs/heads/feat/x\n")
 	subdirRepo := setupSubdirWorkspace(t, "ref: refs/heads/main\n", "\treadOnlyAgents = custom-ro, helper-*\n")
 
 	for _, tc := range []struct {
 		name string
 		cwd  string
 	}{
-		{"BareWorkspace", bareRoot},
+		{"BareLinkedMainWorktree", bareMain},
+		{"BareLinkedFeatureWorktree", bareFeat},
 		{"SubdirWorkspace", subdirRepo},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -300,6 +330,99 @@ func TestEvaluateSpawnAutoIsolate_InitializedAndReadOnlyAllowlist(t *testing.T) 
 			t.Errorf("custom readOnlyAgents %q should pass through, got %+v", custom, d.Overwrite)
 		}
 	}
+}
+
+func TestEvaluateSpawnAutoIsolate_SkipsPureBareRoot(t *testing.T) {
+	bareRoot := setupWorkspace(t, "ref: refs/heads/main\n")
+	if err := os.WriteFile(filepath.Join(bareRoot, ".git"), []byte("gitdir: ./.bare\n"), 0o644); err != nil {
+		t.Fatalf("write root .git pointer: %v", err)
+	}
+	bareMain := addBareWorktree(t, bareRoot, "main", "main", "ref: refs/heads/main\n")
+	bareFeat := addBareWorktree(t, bareRoot, "x", "feat/x", "ref: refs/heads/feat/x\n")
+	subdirRepo := setupSubdirWorkspace(t, "ref: refs/heads/main\n", "")
+
+	// Even with explicit env override, pure bare roots have no working tree and
+	// must pass through untouched so Antigravity's worktree backend never runs
+	// git diff against a bare root.
+	t.Setenv(EnvAutoIsolate, "1")
+
+	for _, sp := range []*SpawnAction{
+		{AgentIdent: "self", Workspace: "", WorkspaceKey: "Workspace"},
+		{AgentIdent: "coder", Workspace: "inherit", WorkspaceKey: "workspace"},
+	} {
+		if d := Evaluate(Action{Cwd: bareRoot, Spawn: sp}); d.Deny || len(d.Overwrite) != 0 {
+			t.Errorf("bare root with %+v: got %+v, want empty pass-through Decision", sp, d)
+		}
+	}
+
+	// Real working trees (linked worktrees and subdir clones) still auto-isolate.
+	for name, cwd := range map[string]string{
+		"BareMain":   bareMain,
+		"BareFeat":   bareFeat,
+		"SubdirRepo": subdirRepo,
+	} {
+		d := Evaluate(Action{
+			Cwd:   cwd,
+			Spawn: &SpawnAction{AgentIdent: "coder", Workspace: "inherit", WorkspaceKey: "workspace"},
+		})
+		if d.Deny || d.Overwrite["workspace"] != "share" {
+			t.Errorf("%s: got %+v, want Overwrite[workspace]=share", name, d)
+		}
+	}
+}
+
+func TestEvaluate_ReftableBareWorkspace(t *testing.T) {
+	t.Run("RealReftableRepository", func(t *testing.T) {
+		probeDir := t.TempDir()
+		if out, err := exec.Command("git", "init", "--bare", "--ref-format=reftable", probeDir).CombinedOutput(); err != nil {
+			t.Skipf("local git does not support --ref-format=reftable: %v (%s)", err, strings.TrimSpace(string(out)))
+		}
+		t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+
+		rootDir := t.TempDir()
+		bareDir := filepath.Join(rootDir, ".bare")
+		mainDir := filepath.Join(rootDir, "main")
+
+		testutil.RunGit(t, rootDir, "init", "--bare", "--ref-format=reftable", "-b", "main", ".bare")
+		if err := os.WriteFile(filepath.Join(rootDir, ".git"), []byte("gitdir: ./.bare\n"), 0o644); err != nil {
+			t.Fatalf("write root .git pointer: %v", err)
+		}
+		testutil.RunGit(t, bareDir, "config", "extensions.worktreeConfig", "true")
+		testutil.RunGit(t, bareDir, "config", "--unset-all", "core.bare")
+		testutil.RunGit(t, bareDir, "config", "--worktree", "core.bare", "true")
+		testutil.RunGit(t, bareDir, "worktree", "add", mainDir, "-b", "main")
+		testutil.RunGit(t, mainDir, "config", "--worktree", "core.bare", "false")
+		testutil.RunGit(t, mainDir, "config", "--worktree", "user.name", "Test User")
+		testutil.RunGit(t, mainDir, "config", "--worktree", "user.email", "test@example.com")
+		if err := os.WriteFile(filepath.Join(mainDir, "README.md"), []byte("# Reftable Guard Test\n"), 0o644); err != nil {
+			t.Fatalf("write README.md: %v", err)
+		}
+		testutil.RunGit(t, mainDir, "add", "README.md")
+		testutil.RunGit(t, mainDir, "commit", "-m", "Initial commit")
+
+		wtDir := testutil.CreateFeatureWorktreeInWorkspace(t, bareDir, "feat-x", "feat/x")
+
+		// No explicit glen.defaultBranch is configured: main/ must be denied and feat/x/ allowed.
+		if d := Evaluate(Action{Paths: []string{filepath.Join(mainDir, "app.go")}}); !d.Deny {
+			t.Errorf("expected edit in reftable main/ to be denied, got %+v", d)
+		}
+		if d := Evaluate(Action{Paths: []string{filepath.Join(wtDir, "app.go")}}); d.Deny {
+			t.Errorf("expected edit in reftable feat/x/ to be allowed, got %q", d.Reason)
+		}
+	})
+
+	t.Run("SyntheticInvalidSentinel", func(t *testing.T) {
+		root := setupWorkspace(t, "ref: refs/heads/.invalid\n")
+		addBareWorktree(t, root, "main", "main", "ref: refs/heads/.invalid\n")
+		addBareWorktree(t, root, "x", "feat/x", "ref: refs/heads/.invalid\n")
+
+		if d := Evaluate(Action{Paths: []string{filepath.Join(root, "main", "a.go")}}); !d.Deny {
+			t.Errorf("expected edit in main/ to be denied under .invalid sentinel")
+		}
+		if d := Evaluate(Action{Paths: []string{filepath.Join(root, "feat", "x", "a.go")}}); d.Deny {
+			t.Errorf("expected edit in feat/x/ to be allowed under .invalid sentinel, got %q", d.Reason)
+		}
+	})
 }
 
 func TestEvaluateSpawnAutoIsolate_PrecedenceAndUninitializedRepos(t *testing.T) {
