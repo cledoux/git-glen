@@ -31,6 +31,11 @@ const (
 	LayoutBare   = "bare"
 	LayoutSubdir = "subdir"
 
+	// BuiltinDefaultLayout is the layout `glen init` uses for new or
+	// uninitialized repositories when neither --layout nor glen.defaultLayout
+	// is set. It never changes the layout of an already-initialized workspace.
+	BuiltinDefaultLayout = LayoutSubdir
+
 	DefaultSubdirWorktreesDir = ".worktrees"
 
 	reftableInvalidHead   = "ref: refs/heads/.invalid"
@@ -173,7 +178,7 @@ func Load(repo Repo) Config {
 		}
 	}
 
-	defaultLayout := LayoutBare
+	defaultLayout := BuiltinDefaultLayout
 	if globalRaw.defaultLayout != "" {
 		defaultLayout = strings.ToLower(globalRaw.defaultLayout)
 	}

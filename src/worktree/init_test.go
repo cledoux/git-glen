@@ -518,24 +518,89 @@ func TestInitDispatch(t *testing.T) {
 
 	mgr := NewManager("")
 
-	// Dispatch to greenfield
+	// Dispatch to bare greenfield
 	emptyDir := testutil.SetupGreenfieldDirectory(t)
-	res, err := mgr.Init(ctx, emptyDir)
+	res, err := mgr.InitWithOptions(ctx, emptyDir, InitOptions{Layout: LayoutBare})
 	if err != nil {
-		t.Fatalf("mgr.Init on greenfield failed: %v", err)
+		t.Fatalf("mgr.InitWithOptions(bare) on greenfield failed: %v", err)
 	}
-	if res.Scenario != ScenarioGreenfield {
-		t.Errorf("expected ScenarioGreenfield, got %s", res.Scenario)
+	if res.Scenario != ScenarioGreenfield || res.Layout != LayoutBare {
+		t.Errorf("got (%s, %s), want (%s, %s)", res.Scenario, res.Layout, ScenarioGreenfield, LayoutBare)
 	}
 
-	// Dispatch to bare repair on the same directory
+	// Re-running without --layout dispatches to bare repair and preserves the
+	// bare layout even though the built-in default is subdir.
 	res2, err := mgr.Init(ctx, emptyDir)
 	if err != nil {
 		t.Fatalf("mgr.Init on repaired bare failed: %v", err)
 	}
-	if res2.Scenario != ScenarioBareRepair {
-		t.Errorf("expected ScenarioBareRepair, got %s", res2.Scenario)
+	if res2.Scenario != ScenarioBareRepair || res2.Layout != LayoutBare {
+		t.Errorf("got (%s, %s), want (%s, %s)", res2.Scenario, res2.Layout, ScenarioBareRepair, LayoutBare)
 	}
+}
+
+func TestInit_DefaultLayoutSubdir(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	t.Run("Greenfield", func(t *testing.T) {
+		emptyDir := testutil.SetupGreenfieldDirectory(t)
+		res, err := NewManager("").Init(ctx, emptyDir)
+		if err != nil {
+			t.Fatalf("Init(greenfield) failed: %v", err)
+		}
+		if res.Scenario != ScenarioGreenfield || res.Layout != LayoutSubdir {
+			t.Errorf("got (%s, %s), want (%s, %s)", res.Scenario, res.Layout, ScenarioGreenfield, LayoutSubdir)
+		}
+		if _, err := os.Stat(filepath.Join(emptyDir, ".bare")); !os.IsNotExist(err) {
+			t.Errorf("expected no .bare/ in default greenfield init, got err=%v", err)
+		}
+		if got := testutil.RunGit(t, emptyDir, "config", "--get", "glen.layout"); got != "subdir" {
+			t.Errorf("glen.layout = %q, want %q", got, "subdir")
+		}
+	})
+
+	t.Run("UninitializedCloneStaysInPlace", func(t *testing.T) {
+		cloneDir := testutil.SetupStandardClone(t, false)
+		res, err := NewManager("").Init(ctx, cloneDir)
+		if err != nil {
+			t.Fatalf("Init(clone) failed: %v", err)
+		}
+		if res.Scenario != ScenarioSubdirInit || res.Layout != LayoutSubdir || res.Converted {
+			t.Errorf("got %+v, want in-place %s init without bare conversion", res, LayoutSubdir)
+		}
+		if info, err := os.Stat(filepath.Join(cloneDir, ".git")); err != nil || !info.IsDir() {
+			t.Errorf("expected %s/.git to remain a directory, got err=%v", cloneDir, err)
+		}
+	})
+
+	t.Run("GlobalDefaultBareOverrides", func(t *testing.T) {
+		globalCfg := filepath.Join(t.TempDir(), "gitconfig")
+		if err := os.WriteFile(globalCfg, []byte("[glen]\n\tdefaultLayout = bare\n"), 0o644); err != nil {
+			t.Fatalf("write global config: %v", err)
+		}
+		t.Setenv("GIT_CONFIG_GLOBAL", globalCfg)
+
+		emptyDir := testutil.SetupGreenfieldDirectory(t)
+		res, err := NewManager("").Init(ctx, emptyDir)
+		if err != nil {
+			t.Fatalf("Init(greenfield, defaultLayout=bare) failed: %v", err)
+		}
+		if res.Layout != LayoutBare || !IsBareRepo(filepath.Join(emptyDir, ".bare")) {
+			t.Errorf("got layout %s, want %s with .bare/ database", res.Layout, LayoutBare)
+		}
+	})
+
+	t.Run("ExistingBareWorkspacePreserved", func(t *testing.T) {
+		rootDir, _, _ := testutil.SetupPureBareWorkspace(t)
+		res, err := NewManager("").Init(ctx, rootDir)
+		if err != nil {
+			t.Fatalf("Init(existing bare) failed: %v", err)
+		}
+		if res.Scenario != ScenarioBareRepair || res.Layout != LayoutBare {
+			t.Errorf("got (%s, %s), want (%s, %s)", res.Scenario, res.Layout, ScenarioBareRepair, LayoutBare)
+		}
+	})
 }
 
 func TestPlainGitWorktreeAddWithoutManualCoreBareOverride(t *testing.T) {

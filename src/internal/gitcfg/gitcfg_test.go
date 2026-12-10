@@ -111,12 +111,40 @@ func TestDiscoverAndLoad_ThreeStateDetection(t *testing.T) {
 	})
 }
 
+func TestLoad_DefaultLayoutSubdir(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+
+	if got := gitcfg.LoadGlobal().DefaultLayout; got != gitcfg.LayoutSubdir {
+		t.Errorf("LoadGlobal().DefaultLayout = %q, want %q", got, gitcfg.LayoutSubdir)
+	}
+
+	cloneDir := testutil.SetupStandardClone(t, false)
+	repo, ok := gitcfg.Discover(cloneDir)
+	if !ok {
+		t.Fatalf("Discover(%s) = false", cloneDir)
+	}
+	cfg := gitcfg.Load(repo)
+	if cfg.DefaultLayout != gitcfg.LayoutSubdir || cfg.State != gitcfg.StateUninitialized || cfg.Layout != "" {
+		t.Errorf("Load(uninitialized clone) = %+v, want DefaultLayout %q, uninitialized, empty Layout", cfg, gitcfg.LayoutSubdir)
+	}
+
+	// The built-in default never relabels an existing bare workspace.
+	rootDir, _, _ := testutil.SetupPureBareWorkspace(t)
+	bareRepo, ok := gitcfg.Discover(rootDir)
+	if !ok {
+		t.Fatalf("Discover(%s) = false", rootDir)
+	}
+	if got := gitcfg.Load(bareRepo).Layout; got != gitcfg.LayoutBare {
+		t.Errorf("Load(bare workspace).Layout = %q, want %q", got, gitcfg.LayoutBare)
+	}
+}
+
 func TestLoad_GlobalAndRepoPrecedence(t *testing.T) {
 	globalCfg := filepath.Join(t.TempDir(), "gitconfig")
 	content := `
 # Global glen preferences
 [glen]
-	defaultLayout = subdir ; inline comment
+	defaultLayout = bare ; inline comment
 	autoIsolate = true
 	readOnlyAgents = "alpha, beta" gamma
 `
@@ -131,13 +159,14 @@ func TestLoad_GlobalAndRepoPrecedence(t *testing.T) {
 		t.Fatalf("Discover failed")
 	}
 
-	// Uninitialized repo inherits global autoIsolate=true and defaultLayout=subdir,
-	// while remaining StateUninitialized with ProtectMain=false.
+	// Uninitialized repo inherits global autoIsolate=true and defaultLayout=bare
+	// (overriding the built-in subdir default), while remaining
+	// StateUninitialized with ProtectMain=false.
 	cfg := gitcfg.Load(repo)
 	if cfg.State != gitcfg.StateUninitialized || cfg.Initialized {
 		t.Errorf("global config must not mark uninitialized repo as initialized: %+v", cfg)
 	}
-	if cfg.DefaultLayout != "subdir" || !cfg.AutoIsolate || cfg.ProtectMain {
+	if cfg.DefaultLayout != gitcfg.LayoutBare || !cfg.AutoIsolate || cfg.ProtectMain {
 		t.Errorf("unexpected global inheritance on uninitialized clone: %+v", cfg)
 	}
 	if len(cfg.ReadOnlyAgents) != 3 {

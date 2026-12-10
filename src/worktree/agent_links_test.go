@@ -175,7 +175,7 @@ func TestInitAndRepair_SyncsAgentLinksEndToEnd(t *testing.T) {
 		testutil.RunGit(t, cloneDir, "commit", "-m", "Add agent configs")
 
 		mgr := NewManager("")
-		res, err := mgr.Init(ctx, cloneDir)
+		res, err := mgr.InitWithOptions(ctx, cloneDir, InitOptions{Layout: LayoutBare})
 		if err != nil {
 			t.Fatalf("Init (clone-convert) failed: %v", err)
 		}

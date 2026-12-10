@@ -11,10 +11,13 @@ description: >-
 This skill initializes, converts, migrates, or repairs a Git repository for
 isolated worktree development using either of Glen's layouts:
 
-- **`bare` (default):** `.bare/` + `.git` (`gitdir: ./.bare`) + `main/` +
-  `<branch-name>/`
-- **`subdir` (`--layout=subdir`):** standard `.git/` clone kept in-place +
+- **`subdir` (default):** standard `.git/` clone kept in-place +
   `.worktrees/<branch-name>/` (excluded in `.git/info/exclude`)
+- **`bare` (`--layout=bare`):** `.bare/` + `.git` (`gitdir: ./.bare`) + `main/`
+  - `<branch-name>/`
+
+The default applies only to new or uninitialized repositories; existing
+workspaces always keep their current layout.
 
 ______________________________________________________________________
 
@@ -24,11 +27,12 @@ ______________________________________________________________________
   standard `.git/` clone or legacy `repo/` layout into `bare` moves working-tree
   files into `<root>/main/` and therefore requires a completely clean working
   tree (`git status --porcelain` empty) and zero active linked worktrees. If
-  dirty files exist, either commit/stash first **or** use
-  `glen init --layout=subdir` to initialize in-place without moving any files.
+  dirty files exist, either commit/stash first **or** run `glen init` (default
+  `subdir`) to initialize in-place without moving any files.
 - **Layout Preservation on Re-Init / Repair**: Running `glen init` or
   `glen repair` without `--layout` on an already-initialized workspace preserves
-  its recorded `glen.layout` (`bare` or `subdir`) and repairs it in-place.
+  its recorded `glen.layout` (`bare` or `subdir`) and repairs it in-place. An
+  existing `.bare/` workspace is never converted to `subdir`.
 
 ______________________________________________________________________
 
@@ -38,21 +42,21 @@ Initialization mutates `.bare/` or `.git/` metadata, so in a sandboxed terminal
 run it with sandbox escalation:
 
 ```bash
-# Clone a remote repository (`bare` default, or `--layout=subdir`)
+# Clone a remote repository (`subdir` default, or `--layout=bare`)
 glen init [--layout=bare|subdir] git@github.com:example-org/my-project.git
 
 # Initialize, convert, migrate, or repair a local directory
-glen init [target-dir]                   # bare layout (or repairs existing layout)
-glen init --layout=subdir [target-dir]   # subdir layout in-place (works on dirty clones)
+glen init [target-dir]                   # subdir layout in-place (or repairs existing layout; works on dirty clones)
+glen init --layout=bare [target-dir]     # bare layout (restructures a clean clone)
 
 # Optional: Create or update <root>/<repo>.code-workspace with active worktree folders
 glen init [--layout=bare|subdir] --vscode [target-dir-or-url]
 ```
 
-To prefer `subdir` globally whenever `--layout` is omitted, set:
+To prefer `bare` globally whenever `--layout` is omitted, set:
 
 ```bash
-git config --global glen.defaultLayout subdir
+git config --global glen.defaultLayout bare
 ```
 
 ______________________________________________________________________
@@ -61,27 +65,27 @@ ______________________________________________________________________
 
 ### Remote Git URL (`remote-clone`)
 
-- **`bare` (default):** Clones `--bare` into `<target>/.bare`, writes
+- **`subdir` (default):** Clones normally into `<target>`, configures
+  `glen.layout = subdir` and `extensions.worktreeConfig = true`, creates
+  `<target>/.worktrees`, and adds `/.worktrees/` to
+  `<target>/.git/info/exclude`.
+- **`bare` (`--layout=bare`):** Clones `--bare` into `<target>/.bare`, writes
   `gitdir: ./.bare` to `<target>/.git`, configures `glen.layout = bare` and
   per-worktree `core.bare`, attaches `<target>/<default-branch>`, and symlinks
   top-level agent configs (`.agents`, `.claude`, `AGENTS.md`, `GEMINI.md`,
   `CLAUDE.md`) at `<target>/`.
-- **`subdir` (`--layout=subdir`):** Clones normally into `<target>`, configures
-  `glen.layout = subdir` and `extensions.worktreeConfig = true`, creates
-  `<target>/.worktrees`, and adds `/.worktrees/` to
-  `<target>/.git/info/exclude`.
 
 ### Existing Standard `.git/` Clone (`clone-convert` / `subdir-init` / `subdir-repair`)
 
-- **`bare` (`glen init <dir>` on unconfigured clean clone):** Verifies zero
-  linked worktrees and clean `git status --porcelain`, moves `.git` to `.bare`,
-  writes root `.git` pointer, attaches `<dir>/<branch>`, and syncs root agent
-  config symlinks.
-- **`subdir` (`glen init --layout=subdir <dir>`, or `glen init <dir>` when
+- **`subdir` (`glen init <dir>` on an unconfigured clone, or on a clone where
   `glen.layout = subdir` is already set):** Leaves all working files untouched
   (safe on dirty trees), repairs worktree pointers, sets `glen.layout = subdir`
   and ergonomic Git defaults, creates `.worktrees/`, adds `/.worktrees/` to
   `.git/info/exclude`, and prunes stale locks.
+- **`bare` (`glen init --layout=bare <dir>` on unconfigured clean clone):**
+  Verifies zero linked worktrees and clean `git status --porcelain`, moves
+  `.git` to `.bare`, writes root `.git` pointer, attaches `<dir>/<branch>`, and
+  syncs root agent config symlinks.
 
 ### Existing `bare` Workspace Repair (`bare-repair`)
 
@@ -99,10 +103,10 @@ When `<target>/repo/.git` exists: verifies `<target>/repo` is clean, migrates
 
 ### Greenfield Directory (`greenfield`)
 
-When `<target>` does not exist or is empty: initializes either a `bare`
-workspace (`.bare/` + `.git` + `main/` + initial commit) or, with
-`--layout=subdir`, a standard clone (`.git/` + `.worktrees/` +
-`.git/info/exclude` + initial commit).
+When `<target>` does not exist or is empty: initializes either a standard clone
+(`subdir` default: `.git/` + `.worktrees/` + `.git/info/exclude` + initial
+commit) or, with `--layout=bare`, a `bare` workspace (`.bare/` + `.git` +
+`main/` + initial commit).
 
 ______________________________________________________________________
 

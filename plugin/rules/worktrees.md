@@ -8,10 +8,10 @@ description: "Mandatory invariants and skill redirection for glen-managed Git re
 Glen manages isolated Git worktrees across two repository layouts configured in
 `$GIT_COMMON_DIR/config` (`[glen] layout = bare | subdir`):
 
-- **`bare` layout (default):** `<root>/.bare/` + `<root>/.git`
-  (`gitdir: ./.bare`) + `<root>/main/` + `<root>/<branch-name>/`.
-- **`subdir` layout:** standard `<repo>/.git/` clone in-place +
+- **`subdir` layout (default):** standard `<repo>/.git/` clone in-place +
   `<repo>/.worktrees/<branch-name>/` (excluded in `.git/info/exclude`).
+- **`bare` layout:** `<root>/.bare/` + `<root>/.git` (`gitdir: ./.bare`) +
+  `<root>/main/` + `<root>/<branch-name>/`.
 
 Glen's hooks block direct edits on the default branch inside initialized
 workspaces and block `gh pr merge --delete-branch`. Follow the rules below so
@@ -34,9 +34,10 @@ you never hit them.
   isolated feature worktree (`<root>/<branch-name>` in `bare`, or
   `<repo>/.worktrees/<branch-name>` in `subdir`).
 - Run all edits, tests, linters, and builds inside the feature worktree.
-- If a standard Git clone is not yet initialized with `glen`, run
-  `glen init --layout=subdir` (in-place, preserves dirty working trees) or
-  `glen init` (converts a clean clone to `bare`) before calling `glen create`.
+- If a standard Git clone is not yet initialized with `glen`, run `glen init`
+  (default `subdir`: in-place, preserves dirty working trees) or
+  `glen init --layout=bare` (converts a clean clone to `bare`) before calling
+  `glen create`.
 
 ## Use Glen & Skills for the Lifecycle
 
