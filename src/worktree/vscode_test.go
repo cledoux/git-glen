@@ -38,7 +38,7 @@ func TestVSCodeWorkspace_DefaultOff(t *testing.T) {
 	emptyDir := testutil.SetupGreenfieldDirectory(t)
 	mgr := NewManager("")
 
-	res, err := mgr.Init(ctx, emptyDir)
+	res, err := mgr.InitWithOptions(ctx, emptyDir, InitOptions{Layout: LayoutBare})
 	if err != nil {
 		t.Fatalf("Init failed: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestVSCodeWorkspace_InitAndLifecycleSync(t *testing.T) {
 	mgr := NewManager("")
 
 	// 1. InitWithOptions(VSCode: true) creates <root>/<repo>.code-workspace with "main"
-	res, err := mgr.InitWithOptions(ctx, emptyDir, InitOptions{VSCode: true})
+	res, err := mgr.InitWithOptions(ctx, emptyDir, InitOptions{Layout: LayoutBare, VSCode: true})
 	if err != nil {
 		t.Fatalf("InitWithOptions(VSCode: true) failed: %v", err)
 	}

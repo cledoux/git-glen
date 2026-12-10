@@ -29,11 +29,32 @@ func TestRunGlenCommand_Init(t *testing.T) {
 		}
 
 		out := stdout.String()
-		if !strings.Contains(out, "=== Glen Workspace Initialized (bare) ===") {
-			t.Errorf("expected header in stdout, got: %s", out)
+		if !strings.Contains(out, "=== Glen Workspace Initialized (subdir) ===") {
+			t.Errorf("expected subdir header in stdout, got: %s", out)
 		}
 		if !strings.Contains(out, "greenfield") {
 			t.Errorf("expected greenfield scenario in stdout, got: %s", out)
+		}
+		if info, err := os.Stat(filepath.Join(emptyDir, ".git")); err != nil || !info.IsDir() {
+			t.Errorf("expected .git/ directory to exist: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(emptyDir, ".bare")); !os.IsNotExist(err) {
+			t.Errorf("expected no .bare/ by default, got err=%v", err)
+		}
+	})
+
+	t.Run("GreenfieldBare", func(t *testing.T) {
+		emptyDir := testutil.SetupGreenfieldDirectory(t)
+		var stdout, stderr bytes.Buffer
+
+		code := RunGlenCommand(ctx, []string{"init", "--layout=bare", emptyDir}, &stdout, &stderr)
+		if code != 0 {
+			t.Fatalf("expected exit code 0, got %d (stderr: %s)", code, stderr.String())
+		}
+
+		out := stdout.String()
+		if !strings.Contains(out, "=== Glen Workspace Initialized (bare) ===") {
+			t.Errorf("expected bare header in stdout, got: %s", out)
 		}
 		if _, err := os.Stat(filepath.Join(emptyDir, ".git")); err != nil {
 			t.Errorf("expected root .git pointer to exist: %v", err)
@@ -52,7 +73,7 @@ func TestRunGlenCommand_Init(t *testing.T) {
 		testutil.RunGit(t, cloneDir, "commit", "-m", "Add .agents rules")
 
 		var stdout, stderr bytes.Buffer
-		code := RunGlenCommand(ctx, []string{"init", cloneDir}, &stdout, &stderr)
+		code := RunGlenCommand(ctx, []string{"init", "--layout=bare", cloneDir}, &stdout, &stderr)
 		if code != 0 {
 			t.Fatalf("glen init failed with code %d: %s", code, stderr.String())
 		}
@@ -98,8 +119,8 @@ func TestRunGlenCommand_UninitializedCloneBehavior(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("expected glen create on uninitialized clone to fail fast")
 	}
-	if !strings.Contains(stderr.String(), "--layout=subdir") {
-		t.Errorf("expected remediation mentioning --layout=subdir in stderr, got:\n%s", stderr.String())
+	if !strings.Contains(stderr.String(), "--layout=bare") {
+		t.Errorf("expected remediation mentioning --layout=bare in stderr, got:\n%s", stderr.String())
 	}
 }
 
@@ -235,9 +256,9 @@ func TestRunGlenCommand_VSCodeWorkspaceSync(t *testing.T) {
 	emptyDir := testutil.SetupGreenfieldDirectory(t)
 	wsPath := filepath.Join(emptyDir, filepath.Base(emptyDir)+".code-workspace")
 
-	// 1. Default init without --vscode does NOT create .code-workspace
+	// 1. Bare init without --vscode does NOT create .code-workspace
 	var stdout, stderr bytes.Buffer
-	code := RunGlenCommand(ctx, []string{"init", emptyDir}, &stdout, &stderr)
+	code := RunGlenCommand(ctx, []string{"init", "--layout=bare", emptyDir}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("glen init failed with code %d: %s", code, stderr.String())
 	}

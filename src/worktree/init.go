@@ -64,7 +64,8 @@ func (e *DirtyTreeError) Error() string {
 	sb.WriteString("\nSuggested actions:\n")
 	sb.WriteString(fmt.Sprintf("  1. Commit changes:   git -C %s add -A && git -C %s commit -m \"WIP\"\n", e.Dir, e.Dir))
 	sb.WriteString(fmt.Sprintf("  2. Or stash changes: git -C %s stash --include-untracked\n", e.Dir))
-	sb.WriteString("  3. Re-run initialization (or keep your checkout intact with `glen init --layout=subdir`)")
+	sb.WriteString(fmt.Sprintf("  3. Re-run initialization: glen init --layout=bare %s\n", e.Dir))
+	sb.WriteString(fmt.Sprintf("  4. Or keep your checkout intact: glen init --layout=subdir %s", e.Dir))
 	return sb.String()
 }
 
@@ -343,7 +344,7 @@ func resolveTargetLayout(scen Scenario, resolvedPath string, explicit Layout) (L
 			return l, nil
 		}
 	}
-	return LayoutBare, nil
+	return Layout(gitcfg.BuiltinDefaultLayout), nil
 }
 
 // InitBareRepo clones a remote repository into a bare root topology (.bare/ + .git + main/).

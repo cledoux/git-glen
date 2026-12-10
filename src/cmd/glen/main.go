@@ -84,15 +84,16 @@ func runInit(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	var dir, layoutFlag string
 	var vscode bool
 	fs.StringVar(&dir, "C", "", "Change directory before executing initialization")
-	fs.StringVar(&layoutFlag, "layout", "", "Repository worktree layout: bare (default) or subdir")
+	fs.StringVar(&layoutFlag, "layout", "", "Repository worktree layout: subdir (default) or bare")
 	fs.BoolVar(&vscode, "vscode", false, "Create or update <repo>.code-workspace file at the workspace root")
 
 	fs.Usage = func() {
 		fmt.Fprintf(stderr, "Usage: glen init [options] [target]\n\n")
-		fmt.Fprintf(stderr, "Initializes, converts, migrates, or repairs a repository using the bare (default) or subdir layout.\n\n")
+		fmt.Fprintf(stderr, "Initializes, converts, migrates, or repairs a repository using the subdir (default) or bare layout.\n")
+		fmt.Fprintf(stderr, "Existing workspaces keep their current layout; the default (or glen.defaultLayout) applies only to new or uninitialized repositories.\n\n")
 		fmt.Fprintf(stderr, "Layouts:\n")
-		fmt.Fprintf(stderr, "  bare    .bare/ + .git + <default-branch>/ + <branch>/ (default)\n")
-		fmt.Fprintf(stderr, "  subdir  standard .git/ clone + .worktrees/<branch>/ in-place\n\n")
+		fmt.Fprintf(stderr, "  subdir  standard .git/ clone + .worktrees/<branch>/ in-place (default)\n")
+		fmt.Fprintf(stderr, "  bare    .bare/ + .git + <default-branch>/ + <branch>/\n\n")
 		fmt.Fprintf(stderr, "Arguments:\n")
 		fmt.Fprintf(stderr, "  target  Remote Git URL (git@... or https://...), local directory, or omitted for current directory\n\n")
 		fmt.Fprintf(stderr, "Options:\n")
@@ -140,7 +141,7 @@ func runInit(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		var dirtyErr *worktree.DirtyTreeError
 		if errors.As(err, &dirtyErr) {
 			fmt.Fprintf(stderr, "[ERROR] Working directory contains uncommitted changes or untracked files.\n")
-			fmt.Fprintf(stderr, "        glen init (--layout=bare) will not restructure a dirty repository.\n\n")
+			fmt.Fprintf(stderr, "        glen init --layout=bare will not restructure a dirty repository.\n\n")
 			fmt.Fprintf(stderr, "Target directory: %s\n", dirtyErr.Dir)
 			fmt.Fprintf(stderr, "Dirty files detected:\n")
 			for _, f := range dirtyErr.Files {
@@ -149,7 +150,7 @@ func runInit(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "\nSuggested remediation actions:\n")
 			fmt.Fprintf(stderr, "  1. Commit your changes:   git -C %s add -A && git -C %s commit -m \"WIP\"\n", dirtyErr.Dir, dirtyErr.Dir)
 			fmt.Fprintf(stderr, "  2. Or stash your changes: git -C %s stash --include-untracked\n", dirtyErr.Dir)
-			fmt.Fprintf(stderr, "  3. Re-run initialization: glen init %s\n", dirtyErr.Dir)
+			fmt.Fprintf(stderr, "  3. Re-run initialization: glen init --layout=bare %s\n", dirtyErr.Dir)
 			fmt.Fprintf(stderr, "  4. Or initialize in-place without moving files: glen init --layout=subdir %s\n", dirtyErr.Dir)
 			return 1
 		}
@@ -233,7 +234,7 @@ func runList(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	layoutLabel := string(topo.Layout)
 	if !topo.Initialized || layoutLabel == "" {
-		layoutLabel = "uninitialized (run 'glen init' or 'glen init --layout=subdir')"
+		layoutLabel = "uninitialized (run 'glen init' for subdir or 'glen init --layout=bare')"
 	}
 
 	fmt.Fprintf(stdout, "=== Glen Workspace: %s ===\n", topo.Name)
@@ -304,8 +305,8 @@ func runCreate(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if !topo.Initialized {
 		fmt.Fprintf(stderr, "[ERROR] Repository at %s is not initialized with glen.\n", topo.BaseDir)
 		fmt.Fprintf(stderr, "        Initialize it first with one of:\n")
-		fmt.Fprintf(stderr, "          glen init %s                  # bare layout (.bare/ + main/ + <branch>/)\n", topo.BaseDir)
-		fmt.Fprintf(stderr, "          glen init --layout=subdir %s  # subdir layout (.git/ + .worktrees/<branch>/)\n", topo.BaseDir)
+		fmt.Fprintf(stderr, "          glen init %s               # subdir layout (.git/ + .worktrees/<branch>/)\n", topo.BaseDir)
+		fmt.Fprintf(stderr, "          glen init --layout=bare %s # bare layout (.bare/ + main/ + <branch>/)\n", topo.BaseDir)
 		return 1
 	}
 
