@@ -13,7 +13,7 @@ Glen stores per-repository layout state under `[glen]` in
 distinguishing configured repositories, legacy `.bare/` repositories, and
 uninitialized standard clones.
 
-### `bare` Layout (Default: `.bare/` + `.git` + `main/` + `<branch-name>/`)
+### `bare` Layout (`glen init --layout=bare`: `.bare/` + `.git` + `main/` + `<branch-name>/`)
 
 Standard Git clones place `.git/` inside the primary working tree. The `bare`
 layout treats all working copies—including `main` and ephemeral feature
@@ -34,12 +34,12 @@ graph TD
     FeatA -.->|gitdir link| Bare
 ```
 
-### `subdir` Layout (`glen init --layout=subdir`: `.git/` + `.worktrees/<branch>/`)
+### `subdir` Layout (Default, `glen init`: `.git/` + `.worktrees/<branch>/`)
 
-When converting a repository in-place is undesirable (for example, when the
-working tree has uncommitted changes, IDE settings assume the repository root,
-or a lighter setup is preferred), `subdir` keeps the standard Git clone intact
-and nests linked worktrees inside `<repo>/.worktrees/<branch-name>`:
+`subdir` is the default for new and uninitialized repositories. It keeps the
+standard Git clone intact (even when the working tree has uncommitted changes or
+IDE settings assume the repository root) and nests linked worktrees inside
+`<repo>/.worktrees/<branch-name>`:
 
 ```mermaid
 graph TD
@@ -67,7 +67,7 @@ defaults in `~/.gitconfig`):
 ```ini
 [glen]
     layout = bare               # repo-local: bare | subdir
-    defaultLayout = bare        # global default for `glen init`
+    defaultLayout = subdir      # global default for `glen init` (built-in default: subdir)
     worktreesDir = .worktrees   # optional subdir override
     defaultBranch = main        # optional override (falls back to origin/HEAD or HEAD)
     protectMain = true          # guard direct edits on default branch (default: true)
@@ -86,8 +86,12 @@ subprocesses in hooks:
    `glen.layout = bare`.
 1. **Uninitialized (`glen.layout` unset, standard `.git/`):** Solo edits on
    `main` pass through unblocked, `glen list` reports `uninitialized`, and
-   `glen create` fails fast with instructions to run `glen init` or
-   `glen init --layout=subdir`.
+   `glen create` fails fast with instructions to run `glen init` (`subdir`) or
+   `glen init --layout=bare`.
+
+The default layout (built-in `subdir`, or `glen.defaultLayout`) applies only to
+uninitialized repositories and new clones. Configured and implicit `bare`
+workspaces always keep their layout on `glen init` / `glen repair`.
 
 ______________________________________________________________________
 

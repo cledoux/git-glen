@@ -37,7 +37,7 @@ git-glen/
 | **Guard Hooks**           | `plugin/hooks.json`, `plugin/hooks/hooks.json` | `PreToolUse` hooks run `glen hook` to block direct edits on the default branch in initialized workspaces (`bare` and `subdir`), block `gh pr merge --delete-branch`, and auto-isolate mutating Antigravity subagent/swarm spawns into separate Git worktrees (`workspace: "share"`). Fail open if `glen` is missing or errors. |
 | **Workflow Rules**        | `plugin/rules/worktrees.md`                    | Layout-aware worktree isolation (`bare` and `subdir`), Glen/skill delegation, sandbox notes, and safe PR merges (`plugin/rules/github-pr-stacks.md` covers native GitHub PR stacks). Loaded as Antigravity rules; `worktrees.md` is injected by a Claude `SessionStart` hook in `glen` workspaces.                             |
 | **`worktree` Skill**      | `plugin/skills/worktree/SKILL.md`              | Day-to-day runbook for inspecting, creating, working within, pushing, and tearing down isolated branch worktrees via `glen` (`list`, `create`, `remove`, `prune`). Includes `references/layouts.md`.                                                                                                                           |
-| **`worktree-init` Skill** | `plugin/skills/worktree-init/SKILL.md`         | Repository initialization, conversion, migration, and repair across `bare` (default) and `subdir` (`--layout=subdir`) layouts, including dirty-tree safety guards, `.git/info/exclude` setup, and root agent config symlinking via `glen init`.                                                                                |
+| **`worktree-init` Skill** | `plugin/skills/worktree-init/SKILL.md`         | Repository initialization, conversion, migration, and repair across `subdir` (default) and `bare` (`--layout=bare`) layouts, including dirty-tree safety guards, `.git/info/exclude` setup, and root agent config symlinking via `glen init`.                                                                                  |
 | **`commit` Skill**        | `plugin/skills/commit/SKILL.md`                | Branch-based atomic commit workflow and pull request creation/update. `draft` opens a draft PR, `local` commits without pushing; a later plain invocation promotes either to a ready PR.                                                                                                                                       |
 | **`submit` Skill**        | `plugin/skills/submit/SKILL.md`                | Single-PR submission, CI/review verification, server-side branch cleanup (`delete_branch_on_merge`), default-branch synchronization, and post-merge worktree teardown.                                                                                                                                                         |
 | **`shipit` Skill**        | `plugin/skills/shipit/SKILL.md`                | Fast-path atomic commit and direct push workflow, bypassing PR overhead for single commits, documentation, ADRs, or lightweight changes.                                                                                                                                                                                       |
@@ -52,7 +52,7 @@ Glen stores per-repository layout metadata under `[glen]` in
 configured repositories, legacy `.bare/` workspaces, and uninitialized standard
 clones without touching tracked repository files.
 
-### `bare` Layout (Default)
+### `bare` Layout (`glen init --layout=bare`)
 
 Every branch—including `main` and feature branches—is a peer worktree directory
 under `<project-root>/` backed by `<project-root>/.bare/`:
@@ -71,11 +71,13 @@ under `<project-root>/` backed by `<project-root>/.bare/`:
     └── sigterm/            # Branch: fix/sigterm
 ```
 
-### `subdir` Layout (`glen init --layout=subdir`)
+### `subdir` Layout (Default)
 
-Keeps an existing standard Git clone in-place (even when the working tree has
-uncommitted files) and nests linked feature worktrees inside `.worktrees/`,
-excluded locally via `.git/info/exclude`:
+`glen init` uses `subdir` for new and uninitialized repositories unless
+`--layout=bare` or `glen.defaultLayout = bare` is set; existing workspaces keep
+their layout. It keeps an existing standard Git clone in-place (even when the
+working tree has uncommitted files) and nests linked feature worktrees inside
+`.worktrees/`, excluded locally via `.git/info/exclude`:
 
 ```text
 <repo>/
@@ -95,7 +97,7 @@ in `~/.gitconfig`:
 ```ini
 [glen]
     layout = bare               # repo-local: bare | subdir
-    defaultLayout = bare        # global default for `glen init` when --layout is omitted
+    defaultLayout = subdir      # global default for `glen init` when --layout is omitted (built-in: subdir)
     worktreesDir = .worktrees   # optional subdir override (default: .worktrees)
     defaultBranch = main        # optional default-branch override
     protectMain = true          # guard direct edits on the default branch (default: true)
@@ -135,7 +137,7 @@ once the worktree is removed.
 ## CLI Usage (`glen` / `git glen`)
 
 ```bash
-# Initialize, convert, migrate, or repair a repository (`bare` default, or `subdir`)
+# Initialize, convert, migrate, or repair a repository (`subdir` default, or `bare`)
 # Pass --vscode to create/update <root>/<repo>.code-workspace (kept in sync by create/remove/prune)
 glen init [--layout=bare|subdir] [--vscode] [target-dir-or-url] [-C <dir>]
 

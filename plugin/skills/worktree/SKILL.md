@@ -20,7 +20,7 @@ configuration, per-worktree config isolation, and recovery procedures, see
 If a repository is not yet initialized with `glen` (`glen list` reports
 `uninitialized`), use the **`worktree-init`** skill
 (`../worktree-init/SKILL.md`) to initialize, convert, or repair it (`glen init`
-for `bare`, or `glen init --layout=subdir` for in-place `subdir`).
+for in-place `subdir`, the default, or `glen init --layout=bare` for `bare`).
 
 ______________________________________________________________________
 
@@ -56,7 +56,7 @@ ______________________________________________________________________
 Use `glen` (or `git glen`) to manage worktrees deterministically:
 
 ```bash
-# Initialize, convert, migrate, or repair a repository (`bare` default, or `subdir`)
+# Initialize, convert, migrate, or repair a repository (`subdir` default, or `bare`)
 # Optional --vscode creates/updates <root>/<repo>.code-workspace (kept in sync by create/remove/prune)
 glen init [--layout=bare|subdir] [--vscode] [target-dir-or-url] [-C <dir>]
 
@@ -85,9 +85,9 @@ Inspect the workspace layout and active checkouts:
 glen list -C <workspace-path>
 ```
 
-If `Layout` is `uninitialized`, initialize first (`glen init --layout=subdir` to
-keep an existing clone in-place, or `glen init` to convert a clean clone to
-`bare`).
+If `Layout` is `uninitialized`, initialize first (`glen init` to keep an
+existing clone in-place with the default `subdir` layout, or
+`glen init --layout=bare` to convert a clean clone to `bare`).
 
 ### Create an Isolated Worktree
 
