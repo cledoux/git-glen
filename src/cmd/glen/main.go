@@ -49,6 +49,8 @@ func RunGlenCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 		return runRemove(ctx, subArgs, stdout, stderr)
 	case "prune":
 		return runPrune(ctx, subArgs, stdout, stderr)
+	case "sync":
+		return runSync(ctx, subArgs, stdout, stderr)
 	case "repair":
 		return runInit(ctx, "repair", subArgs, stdout, stderr)
 	case "hook":
@@ -71,6 +73,7 @@ func printGlenUsage(w io.Writer) {
 	fmt.Fprintf(w, "  create <branch-or-slug> [base]                   Create an isolated worktree for a branch\n")
 	fmt.Fprintf(w, "  remove <branch-or-slug>                          Remove a feature worktree, prune locks, and delete its local branch\n")
 	fmt.Fprintf(w, "  prune                                            Prune stale worktree metadata and locks (--expire now)\n")
+	fmt.Fprintf(w, "  sync [--dry-run] [--json]                        Sync default branch and clean up merged PR branches/worktrees\n")
 	fmt.Fprintf(w, "  repair [--vscode] [--allow-unsafe-hooks] [target]\n")
 	fmt.Fprintf(w, "                                                   Repair worktree pointers, config, and stale locks\n")
 	fmt.Fprintf(w, "  hook <event> --agent=<agent>                     Agent lifecycle hook adapter (Claude Code, Antigravity)\n\n")
