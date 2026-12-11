@@ -54,6 +54,9 @@ func RunGitEnv(t *testing.T, dir string, env []string, args ...string) string {
 	}
 
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1")
+	if _, ok := os.LookupEnv("GIT_CONFIG_GLOBAL"); !ok {
+		cmd.Env = append(cmd.Env, "GIT_CONFIG_GLOBAL="+os.DevNull)
+	}
 	if len(env) > 0 {
 		cmd.Env = append(cmd.Env, env...)
 	}
@@ -92,7 +95,7 @@ func SetupPureBareWorkspace(t *testing.T) (rootDir, bareDir, mainDir string) {
 	bareDir = filepath.Join(rootDir, ".bare")
 	mainDir = filepath.Join(rootDir, "main")
 
-	RunGit(t, rootDir, "init", "--bare", ".bare")
+	RunGitEnv(t, rootDir, []string{"GIT_TEMPLATE_DIR="}, "init", "--bare", ".bare")
 	if err := os.WriteFile(filepath.Join(rootDir, ".git"), []byte("gitdir: ./.bare\n"), 0644); err != nil {
 		t.Fatalf("failed to write root .git pointer: %v", err)
 	}
@@ -130,7 +133,7 @@ func SetupStandardClone(t *testing.T, dirty bool) string {
 	cloneDir := t.TempDir()
 	t.Cleanup(func() { fixPermissions(cloneDir) })
 
-	RunGit(t, cloneDir, "init", "-b", "main")
+	RunGitEnv(t, cloneDir, []string{"GIT_TEMPLATE_DIR="}, "init", "-b", "main")
 	RunGit(t, cloneDir, "config", "user.name", "Test User")
 	RunGit(t, cloneDir, "config", "user.email", "test@example.com")
 
@@ -173,7 +176,7 @@ func SetupLegacySiblingLayout(t *testing.T) (rootDir, repoDir, worktreesDir stri
 		t.Fatalf("failed to create repo directory: %v", err)
 	}
 
-	RunGit(t, repoDir, "init", "-b", "main")
+	RunGitEnv(t, repoDir, []string{"GIT_TEMPLATE_DIR="}, "init", "-b", "main")
 	RunGit(t, repoDir, "config", "user.name", "Test User")
 	RunGit(t, repoDir, "config", "user.email", "test@example.com")
 
