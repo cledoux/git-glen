@@ -40,7 +40,7 @@ func RunGlenCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 
 	switch subcommand {
 	case "init":
-		return runInit(ctx, subArgs, stdout, stderr)
+		return runInit(ctx, "init", subArgs, stdout, stderr)
 	case "list", "ls", "status":
 		return runList(ctx, subArgs, stdout, stderr)
 	case "create", "add", "new":
@@ -50,7 +50,7 @@ func RunGlenCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	case "prune":
 		return runPrune(ctx, subArgs, stdout, stderr)
 	case "repair":
-		return runInit(ctx, subArgs, stdout, stderr)
+		return runInit(ctx, "repair", subArgs, stdout, stderr)
 	case "hook":
 		return runHook(subArgs, os.Stdin, stdout, stderr)
 	default:
@@ -65,30 +65,33 @@ func printGlenUsage(w io.Writer) {
 	fmt.Fprintf(w, "   or: git glen <subcommand> [options] [arguments]\n\n")
 	fmt.Fprintf(w, "Guided Git worktree isolation and repository workflows.\n\n")
 	fmt.Fprintf(w, "Subcommands:\n")
-	fmt.Fprintf(w, "  init [--layout=bare|subdir] [--vscode] [target]  Initialize, convert, migrate, or repair workspace\n")
+	fmt.Fprintf(w, "  init [--layout=bare|subdir] [--vscode] [--allow-unsafe-hooks] [target]\n")
+	fmt.Fprintf(w, "                                                   Initialize, convert, migrate, or repair workspace\n")
 	fmt.Fprintf(w, "  list                                             List active Git worktrees in the workspace\n")
 	fmt.Fprintf(w, "  create <branch-or-slug> [base]                   Create an isolated worktree for a branch\n")
 	fmt.Fprintf(w, "  remove <branch-or-slug>                          Remove a feature worktree, prune locks, and delete its local branch\n")
 	fmt.Fprintf(w, "  prune                                            Prune stale worktree metadata and locks (--expire now)\n")
-	fmt.Fprintf(w, "  repair [--vscode] [target]                       Repair worktree pointers, config, and stale locks\n")
+	fmt.Fprintf(w, "  repair [--vscode] [--allow-unsafe-hooks] [target]\n")
+	fmt.Fprintf(w, "                                                   Repair worktree pointers, config, and stale locks\n")
 	fmt.Fprintf(w, "  hook <event> --agent=<agent>                     Agent lifecycle hook adapter (Claude Code, Antigravity)\n\n")
 	fmt.Fprintf(w, "Common Options:\n")
 	fmt.Fprintf(w, "  -C <dir>                                         Change effective directory before resolving workspace\n")
 	fmt.Fprintf(w, "  -h, --help                                       Show this help message\n")
 }
 
-func runInit(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("glen init", flag.ContinueOnError)
+func runInit(ctx context.Context, subcommand string, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("glen "+subcommand, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
 	var dir, layoutFlag string
-	var vscode bool
+	var vscode, allowUnsafeHooks bool
 	fs.StringVar(&dir, "C", "", "Change directory before executing initialization")
 	fs.StringVar(&layoutFlag, "layout", "", "Repository worktree layout: subdir (default) or bare")
 	fs.BoolVar(&vscode, "vscode", false, "Create or update <repo>.code-workspace file at the workspace root")
+	fs.BoolVar(&allowUnsafeHooks, "allow-unsafe-hooks", false, "Proceed even if Git hooks hardcode worktree-unsafe relative .git/ paths")
 
 	fs.Usage = func() {
-		fmt.Fprintf(stderr, "Usage: glen init [options] [target]\n\n")
+		fmt.Fprintf(stderr, "Usage: glen %s [options] [target]\n\n", subcommand)
 		fmt.Fprintf(stderr, "Initializes, converts, migrates, or repairs a repository using the subdir (default) or bare layout.\n")
 		fmt.Fprintf(stderr, "Existing workspaces keep their current layout; the default (or glen.defaultLayout) applies only to new or uninitialized repositories.\n\n")
 		fmt.Fprintf(stderr, "Layouts:\n")
@@ -134,10 +137,30 @@ func runInit(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	mgr := worktree.NewManager("")
 	res, err := mgr.InitWithOptions(ctx, target, worktree.InitOptions{
-		Layout: parsedLayout,
-		VSCode: vscode,
+		Layout:           parsedLayout,
+		VSCode:           vscode,
+		AllowUnsafeHooks: allowUnsafeHooks,
 	})
 	if err != nil {
+		var hooksErr *worktree.UnsafeHooksError
+		if errors.As(err, &hooksErr) {
+			action := "initialize"
+			if subcommand == "repair" {
+				action = "repair"
+			}
+			var sb strings.Builder
+			fmt.Fprintf(&sb, "[ERROR] Refusing to %s worktree workspace: found worktree-unsafe Git hooks.\n\n", action)
+			if hooksErr.Report != nil {
+				hooksErr.Report.WriteDetails(&sb)
+			}
+
+			rerunCmd := formatInitCommand(subcommand, layoutFlag, vscode, false, hooksErr.Target)
+			bypassCmd := formatInitCommand(subcommand, layoutFlag, vscode, true, hooksErr.Target)
+			fmt.Fprintf(&sb, "\nAfter updating the hooks, re-run:\n  %s\n\nOr proceed anyway without changing the hooks:\n  %s\n", rerunCmd, bypassCmd)
+			fmt.Fprint(stderr, sb.String())
+			return 1
+		}
+
 		var dirtyErr *worktree.DirtyTreeError
 		if errors.As(err, &dirtyErr) {
 			fmt.Fprintf(stderr, "[ERROR] Working directory contains uncommitted changes or untracked files.\n")
@@ -157,6 +180,16 @@ func runInit(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 		fmt.Fprintf(stderr, "[ERROR] %v\n", err)
 		return 1
+	}
+
+	if res.HookWarnings.HasFindings() {
+		files := res.HookWarnings.AffectedFiles()
+		fmt.Fprintf(stderr, "[WARNING] Proceeding with --allow-unsafe-hooks despite %d worktree-unsafe Git hook file(s) in %s (%s):\n",
+			len(files), res.HookWarnings.HooksDir, res.HookWarnings.Source)
+		for _, f := range files {
+			fmt.Fprintf(stderr, "  %s\n", f)
+		}
+		fmt.Fprintf(stderr, "  Linked worktrees may fail when these hooks run relative .git/ paths.\n")
 	}
 
 	fmt.Fprintf(stdout, "=== Glen Workspace Initialized (%s) ===\n", res.Layout)
@@ -188,6 +221,23 @@ func runInit(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "\nWorkspace is ready. Run 'glen list' to inspect active worktrees.\n")
 	return 0
+}
+
+func formatInitCommand(subcommand, layoutFlag string, vscode, allowUnsafeHooks bool, target string) string {
+	parts := []string{"glen", subcommand}
+	if strings.TrimSpace(layoutFlag) != "" {
+		parts = append(parts, "--layout="+strings.TrimSpace(layoutFlag))
+	}
+	if vscode {
+		parts = append(parts, "--vscode")
+	}
+	if allowUnsafeHooks {
+		parts = append(parts, "--allow-unsafe-hooks")
+	}
+	if strings.TrimSpace(target) != "" {
+		parts = append(parts, target)
+	}
+	return strings.Join(parts, " ")
 }
 
 func runList(ctx context.Context, args []string, stdout, stderr io.Writer) int {

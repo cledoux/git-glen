@@ -342,3 +342,96 @@ func TestRunGlenCommand_VSCodeWorkspaceSync(t *testing.T) {
 	}
 	checkFolders("main")
 }
+
+func TestRunGlenCommand_InitUnsafeHooksGuard(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_TEMPLATE_DIR", "")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	t.Run("InitBlocksByDefaultAndSucceedsWithAllowFlag", func(t *testing.T) {
+		cloneDir := testutil.SetupStandardClone(t, false)
+		hooksDir := filepath.Join(cloneDir, ".git", "hooks")
+		if err := os.MkdirAll(hooksDir, 0o755); err != nil {
+			t.Fatalf("mkdir hooks: %v", err)
+		}
+		rewriteHook := filepath.Join(hooksDir, "post-rewrite")
+		if err := os.WriteFile(rewriteHook, []byte("#!/bin/sh\ncase \"$1\" in\n  rebase) exec .git/hooks/post-merge ;;\nesac\n"), 0o755); err != nil {
+			t.Fatalf("write post-rewrite: %v", err)
+		}
+
+		// 1. Default glen init blocks without modifying the repository.
+		var stdout, stderr bytes.Buffer
+		code := RunGlenCommand(ctx, []string{"init", cloneDir}, &stdout, &stderr)
+		if code != 1 {
+			t.Fatalf("expected exit code 1, got %d (stdout: %s, stderr: %s)", code, stdout.String(), stderr.String())
+		}
+		errOut := stderr.String()
+		for _, want := range []string{
+			"[ERROR] Refusing to initialize worktree workspace: found worktree-unsafe Git hooks.",
+			rewriteHook + ":3:",
+			"git rev-parse --git-path hooks",
+			"git rev-parse --git-dir",
+			"glen init --allow-unsafe-hooks " + cloneDir,
+		} {
+			if !strings.Contains(errOut, want) {
+				t.Errorf("stderr missing %q:\n%s", want, errOut)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(cloneDir, ".worktrees")); !os.IsNotExist(err) {
+			t.Errorf("expected .worktrees not to exist after blocked init, got err=%v", err)
+		}
+
+		// 2. Explicit --allow-unsafe-hooks proceeds and emits a non-blocking warning.
+		stdout.Reset()
+		stderr.Reset()
+		code = RunGlenCommand(ctx, []string{"init", "--allow-unsafe-hooks", cloneDir}, &stdout, &stderr)
+		if code != 0 {
+			t.Fatalf("expected exit code 0 with --allow-unsafe-hooks, got %d (stderr: %s)", code, stderr.String())
+		}
+		if !strings.Contains(stderr.String(), "[WARNING] Proceeding with --allow-unsafe-hooks") || !strings.Contains(stderr.String(), rewriteHook) {
+			t.Errorf("expected warning listing %s on stderr, got:\n%s", rewriteHook, stderr.String())
+		}
+		if !strings.Contains(stdout.String(), "=== Glen Workspace Initialized (subdir) ===") {
+			t.Errorf("expected init summary on stdout, got:\n%s", stdout.String())
+		}
+		if _, err := os.Stat(filepath.Join(cloneDir, ".worktrees")); err != nil {
+			t.Errorf("expected .worktrees to exist after allowed init: %v", err)
+		}
+	})
+
+	t.Run("RepairPreservesSubcommandInRemediationAndAllowsOverride", func(t *testing.T) {
+		rootDir, bareDir, _ := testutil.SetupPureBareWorkspace(t)
+		hooksDir := filepath.Join(bareDir, "hooks")
+		if err := os.MkdirAll(hooksDir, 0o755); err != nil {
+			t.Fatalf("mkdir bare hooks: %v", err)
+		}
+		commitHook := filepath.Join(hooksDir, "post-commit")
+		if err := os.WriteFile(commitHook, []byte("#!/bin/sh\n.git/hooks/ctags >/dev/null 2>&1 &\n"), 0o755); err != nil {
+			t.Fatalf("write post-commit: %v", err)
+		}
+
+		var stdout, stderr bytes.Buffer
+		code := RunGlenCommand(ctx, []string{"repair", rootDir}, &stdout, &stderr)
+		if code != 1 {
+			t.Fatalf("expected exit code 1 on repair with unsafe hooks, got %d (stderr: %s)", code, stderr.String())
+		}
+		errOut := stderr.String()
+		if !strings.Contains(errOut, "Refusing to repair worktree workspace") {
+			t.Errorf("expected repair wording in stderr, got:\n%s", errOut)
+		}
+		if !strings.Contains(errOut, "glen repair --allow-unsafe-hooks "+rootDir) {
+			t.Errorf("expected repair bypass command in stderr, got:\n%s", errOut)
+		}
+
+		stdout.Reset()
+		stderr.Reset()
+		code = RunGlenCommand(ctx, []string{"repair", "--allow-unsafe-hooks", rootDir}, &stdout, &stderr)
+		if code != 0 {
+			t.Fatalf("expected exit code 0 on repair --allow-unsafe-hooks, got %d (stderr: %s)", code, stderr.String())
+		}
+		if !strings.Contains(stderr.String(), "[WARNING] Proceeding with --allow-unsafe-hooks") {
+			t.Errorf("expected warning on stderr, got:\n%s", stderr.String())
+		}
+	})
+}
