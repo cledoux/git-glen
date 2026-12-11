@@ -425,3 +425,43 @@ func TestWorktreeLifecycleAndConfigIsolation(t *testing.T) {
 		t.Errorf("expected %s to be deleted after remove", wtAlice)
 	}
 }
+
+func TestListWorktrees_Locked(t *testing.T) {
+	_, bareDir, mgr := setupBareRepoTestEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	wtDir, branch, err := mgr.CreateWorktree(ctx, "feat/locked-wt", "main", "", "")
+	if err != nil {
+		t.Fatalf("CreateWorktree failed: %v", err)
+	}
+
+	// Lock the worktree with a reason (exercises "locked <reason>" porcelain output).
+	if _, err := mgr.runGit(ctx, bareDir, "worktree", "lock", "--reason", "in active use", wtDir); err != nil {
+		t.Fatalf("git worktree lock failed: %v", err)
+	}
+
+	wts, err := mgr.ListWorktrees(ctx)
+	if err != nil {
+		t.Fatalf("ListWorktrees failed: %v", err)
+	}
+
+	foundLocked := false
+	foundUnlocked := false
+	for _, wt := range wts {
+		if wt.Branch == branch {
+			foundLocked = true
+			if !wt.Locked {
+				t.Errorf("worktree %s: Locked = false, want true", branch)
+			}
+		} else if wt.Branch == "main" {
+			foundUnlocked = true
+			if wt.Locked {
+				t.Errorf("worktree main: Locked = true, want false")
+			}
+		}
+	}
+	if !foundLocked || !foundUnlocked {
+		t.Fatalf("expected both %s and main in ListWorktrees, got %+v", branch, wts)
+	}
+}

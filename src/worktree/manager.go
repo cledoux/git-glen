@@ -32,6 +32,7 @@ type WorktreeInfo struct {
 	Head   string
 	Branch string
 	Bare   bool
+	Locked bool
 }
 
 // IsBareRepo checks if a path is a bare Git repository (and not a standard clone's .git directory).
@@ -457,6 +458,8 @@ func (m *Manager) ListWorktrees(ctx context.Context) ([]WorktreeInfo, error) {
 			current.Branch = strings.TrimPrefix(parts[1], "refs/heads/")
 		case "bare":
 			current.Bare = true
+		case "locked":
+			current.Locked = true
 		}
 	}
 	if current.Path != "" {
