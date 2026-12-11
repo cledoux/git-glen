@@ -45,8 +45,8 @@ Never perform ad-hoc worktree plumbing:
 
 - **List / inspect**: `glen list` or the **`worktree`** skill.
 - **Create**: `glen create <branch-name>` or the **`worktree`** skill.
-- **Teardown**: `glen remove <branch-name>` and `glen prune`, or the
-  **`submit`** skill.
+- **Sync & cleanup**: `glen sync`, `glen remove <branch-name>`, and
+  `glen prune`, or the **`submit`** skill.
 - **Init / convert / repair**: `glen init [--layout=bare|subdir]` or the
   **`worktree-init`** skill.
 - **Commits & PRs**: the **`commit`**, **`submit`**, and **`shipit`** skills.
@@ -67,7 +67,8 @@ re-run it with sandbox escalation. Read-only commands (`git status`, `git diff`,
 - Merge with `gh pr merge <pr> --squash` **without** `--delete-branch` (passing
   `--delete-branch` forces a local `git checkout main`, which collides when
   `main` is checked out in the primary worktree).
-- After merging, clean up with `glen remove <branch-name>`.
+- After merging, synchronize and clean up with `glen sync` (or
+  `glen remove <branch-name>` for manual teardown).
 
 ## Parallel Subagent & Swarm Worktree Lifecycle
 

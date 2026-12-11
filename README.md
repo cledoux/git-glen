@@ -25,6 +25,7 @@ git-glen/
     ├── cmd/glen/                   # Standalone CLI entrypoint
     ├── worktree/                   # Exported Go package (layout, init, manager, topology, vscode)
     └── internal/
+        ├── forksync/               # PR-backed default-branch sync and merged branch/worktree cleanup
         ├── gitcfg/                 # Pure-Go $GIT_COMMON_DIR and [glen] config reader
         ├── hook/                   # Agent-neutral guard logic behind `glen hook`
         └── testutil/               # Hermetic Git workspace test fixtures
@@ -153,6 +154,9 @@ glen remove <branch-or-slug> [-C <dir>]
 
 # Prune stale worktree metadata and locks
 glen prune [-C <dir>]
+
+# Sync default branch (and fork if upstream exists) and clean up merged PR branches/worktrees
+glen sync [-C <dir>] [--dry-run] [--json]
 
 # Agent hook adapter (invoked by the plugin hooks; reads the payload on stdin)
 glen hook <pre-tool-use|session-start> --agent=<claude|agy>

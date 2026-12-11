@@ -74,15 +74,19 @@ ______________________________________________________________________
 
 ### Step 3: Execute PR Merge (CLI-First)
 
-1. **Ensure Remote Branch Auto-Deletion**:
+1. **Ensure Remote Branch Auto-Deletion (Direct Repos)**:
 
-   - Verify that the target repository has `delete_branch_on_merge` enabled:
+   - On non-fork repositories where you have admin access, verify that
+     `delete_branch_on_merge` is enabled:
      ```bash
      gh repo edit --delete-branch-on-merge
      ```
    - Enabling this setting ensures GitHub automatically deletes the remote
      branch server-side on PR merge, avoiding local worktree checkout
      collisions.
+   - On fork workflows (`origin` = personal fork, `upstream` = canonical repo),
+     upstream's `delete_branch_on_merge` does not delete fork branches;
+     `glen sync` in Step 4 cleans up the merged fork branch automatically.
 
 1. **Merge the Pull Request via GitHub CLI**:
 
@@ -114,10 +118,11 @@ ______________________________________________________________________
        ```bash
        gh pr edit <next-pr-number> --base <default-branch>
        ```
-   - **Remote Branch Deletion Fallback**: If `delete_branch_on_merge` is not
-     enabled on the repository and the remote branch remains after merge:
+   - **Remote Branch Deletion Fallback**: `glen sync` in Step 4 automatically
+     deletes the merged remote or fork branch when its tip matches the merged PR
+     head. Only use manual deletion as a fallback on non-GitHub remotes:
      ```bash
-     git -C <root>/main push origin --delete "<branch-name>"
+     git -C <default-worktree> push origin --delete "<branch-name>"
      ```
 
 1. **Merge Conflict Handling**:
@@ -129,35 +134,51 @@ ______________________________________________________________________
 
 ### Step 4: Upstream Synchronization & Local Worktree / Branch Cleanup
 
-1. **If operating in a `glen` worktree layout (`bare`: `<root>/.bare` +
-   `<root>/main` + `<root>/<branch-name>`; or `subdir`: `<repo>` +
-   `<repo>/.worktrees/<branch-name>`)**:
-   - Synchronize the primary default-branch checkout (`<root>/main` in `bare`,
-     or `<repo>` in `subdir`) with upstream:
+1. **Synchronize and clean up with `glen sync` (default for GitHub repos)**:
+   - Run `glen sync` against the workspace root (`<root>` in `bare`, `<repo>` in
+     `subdir` or standard clones):
      ```bash
-     git -C <default-worktree> pull --ff-only origin main
+     glen sync -C <workspace-root>
      ```
-   - Remove the merged feature worktree, prune stale metadata, and delete the
-     local feature branch:
+   - `glen sync` handles both fork workflows (`origin` + `upstream`) and
+     single-remote repositories (`origin` only):
+     - Fast-forwards the local default branch from `upstream` when configured,
+       otherwise from `origin` (never force-resets).
+     - Syncs the fork's default branch via `gh repo sync` when an `upstream`
+       remote exists.
+     - Deletes the merged remote/fork branch if still present and removes the
+       clean local feature worktree and branch (while leaving open, unmerged,
+       dirty, or unpushed peer worktrees untouched).
+   - If you are on a standard single-worktree clone where the merged branch is
+     currently checked out in `<repo>`, switch to the default branch first
+     (`git -C <repo> checkout <default-branch>`) so `glen sync` can fast-forward
+     it and remove the merged local branch.
+1. **Manual fallback (non-GitHub remotes, or if GitHub merge status lags)**:
+   - Choose `upstream` if that remote exists
+     (`git -C <workspace-root> remote get-url upstream`), otherwise `origin`.
+   - In a `glen` worktree layout (`bare` or `subdir`):
      ```bash
+     git -C <default-worktree> pull --ff-only <upstream-or-origin> <default-branch>
      glen remove "<branch-name>" -C <workspace-root>
      ```
-1. **If operating in a standard single-worktree clone**:
-   - Switch to default branch: `git checkout main`
-   - Pull latest upstream commits: `git pull --ff-only origin main`
-   - Delete local feature branch: `git branch -D "<branch-name>"`
-   - Prune remote references: `git fetch --prune origin`
+   - In a standard single-worktree clone:
+     ```bash
+     git checkout <default-branch>
+     git pull --ff-only <upstream-or-origin> <default-branch>
+     git branch -D "<branch-name>"
+     git fetch --prune origin
+     ```
 
 ______________________________________________________________________
 
 ### Step 5: Final Verification & Summary
 
 1. Verify clean repository and worktree status:
-   - `git -C <root>/main status`
-   - `git -C <root>/main log -n 3 --oneline`
-   - `git --git-dir=<root>/.bare worktree list`
+   - `git -C <default-worktree> status`
+   - `git -C <default-worktree> log -n 3 --oneline`
+   - `glen list -C <workspace-root>`
 1. Present a concise completion summary to the user:
    - Merged PR URL, number, and title
    - Merge strategy used (e.g., Squash & Merge)
-   - Local feature worktree and branch deleted
-   - Current commit on `main`
+   - Local feature worktree and branch deleted (and fork synced if applicable)
+   - Current commit on the default branch

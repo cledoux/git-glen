@@ -23,9 +23,10 @@ git-glen/
 │   └── skills/                     # Shared skills (worktree, worktree-init, commit, submit, shipit, just, prime, retro)
 ├── bin/                            # Compiled binaries (bin/glen, bin/git-glen)
 └── src/                            # Go module (git-glen)
-    ├── cmd/glen/                   # CLI entrypoint (init, list, create, remove, prune, repair, hook)
+    ├── cmd/glen/                   # CLI entrypoint (init, list, create, remove, prune, sync, repair, hook)
     ├── worktree/                   # Exported package: multi-layout init, worktree lifecycle, topology discovery
     └── internal/
+        ├── forksync/               # PR-backed default-branch sync and merged branch/worktree cleanup
         ├── gitcfg/                 # Pure-Go $GIT_COMMON_DIR and [glen] config reader
         ├── hook/                   # Agent-neutral guard logic behind `glen hook`
         └── testutil/               # Hermetic Git workspace test fixtures

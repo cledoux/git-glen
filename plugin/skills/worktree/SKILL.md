@@ -71,6 +71,9 @@ glen remove <branch-or-slug> [-C <workspace-path>]
 
 # Prune stale worktree metadata and locks
 glen prune [-C <workspace-path>]
+
+# Sync default branch (and fork if upstream exists) and clean up merged PR branches/worktrees
+glen sync [-C <workspace-path>] [--dry-run] [--json]
 ```
 
 ______________________________________________________________________
@@ -153,16 +156,13 @@ and ready to merge, use the bundled **`submit`** skill (`../submit/SKILL.md`):
    ```bash
    gh pr merge <pr-number> --squash
    ```
-1. Synchronize the default-branch checkout (`<root>/main` in `bare`, or `<repo>`
-   in `subdir`) with the merged upstream changes:
+1. Synchronize the default branch (and fork, if an `upstream` remote exists) and
+   clean up merged branches and worktrees:
    ```bash
-   git -C <default-worktree> pull --ff-only origin main
+   glen sync -C <workspace-path>
    ```
-1. Remove the merged feature worktree, prune stale metadata, and delete the
-   local branch:
-   ```bash
-   glen remove <branch-name> -C <workspace-path>
-   ```
+   *(For non-GitHub remotes, pull the default branch manually and run
+   `glen remove <branch-name> -C <workspace-path>`.)*
 1. **Validation**: Run `glen list -C <workspace-path>` and verify that the
    feature worktree is removed and the default branch is at the latest merged
    commit.
