@@ -139,7 +139,8 @@ once the worktree is removed.
 ```bash
 # Initialize, convert, migrate, or repair a repository (`subdir` default, or `bare`)
 # Pass --vscode to create/update <root>/<repo>.code-workspace (kept in sync by create/remove/prune)
-glen init [--layout=bare|subdir] [--vscode] [target-dir-or-url] [-C <dir>]
+# Refuses to proceed if active or template hooks hardcode relative .git/ paths (override with --allow-unsafe-hooks)
+glen init [--layout=bare|subdir] [--vscode] [--allow-unsafe-hooks] [target-dir-or-url] [-C <dir>]
 
 # List active worktrees and layout status
 glen list [-C <dir>] [--json]

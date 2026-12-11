@@ -33,6 +33,16 @@ ______________________________________________________________________
   `glen repair` without `--layout` on an already-initialized workspace preserves
   its recorded `glen.layout` (`bare` or `subdir`) and repairs it in-place. An
   existing `.bare/` workspace is never converted to `subdir`.
+- **Worktree-Unsafe Hook Guard**: Before modifying a repository (or cloning /
+  initializing a new one), `glen init` and `glen repair` inspect the active
+  hooks directory (`core.hooksPath`, `<git-dir>/hooks`, or `GIT_TEMPLATE_DIR` /
+  `init.templateDir`) and refuse to proceed if any executable hook hardcodes
+  relative `.git/...` paths (which fail with `Not a directory` in linked
+  worktrees where `.git` is a `gitdir:` pointer file). Glen never rewrites user
+  hooks automatically; fix the reported hook files (and template source, if
+  flagged) using `git rev-parse --git-path hooks` / `--git-dir` /
+  `--git-common-dir`, or pass `--allow-unsafe-hooks` to proceed anyway with a
+  warning.
 
 ______________________________________________________________________
 
