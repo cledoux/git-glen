@@ -28,9 +28,10 @@ const (
 
 // InitOptions configures optional behavior during repository initialization, conversion, migration, or repair.
 type InitOptions struct {
-	Layout       Layout
-	WorktreesDir string
-	VSCode       bool
+	Layout           Layout
+	WorktreesDir     string
+	VSCode           bool
+	AllowUnsafeHooks bool
 }
 
 // InitResult contains execution summary metadata from repository initialization.
@@ -44,6 +45,7 @@ type InitResult struct {
 	DefaultBranch   string
 	VSCodeWorkspace string
 	AgentLinks      []string
+	HookWarnings    *HookCheckReport
 	Repaired        bool
 	Migrated        bool
 	Converted       bool
@@ -267,6 +269,22 @@ func (m *Manager) InitWithOptions(ctx context.Context, target string, opts InitO
 		return nil, err
 	}
 
+	hookReport, err := CheckInitHooks(ctx, scen, resolvedPath)
+	if err != nil {
+		return nil, err
+	}
+	if hookReport.HasFindings() && !opts.AllowUnsafeHooks {
+		errTarget := resolvedPath
+		if scen == ScenarioRemoteClone {
+			errTarget = target
+		}
+		return nil, &UnsafeHooksError{
+			Target: errTarget,
+			Layout: targetLayout,
+			Report: hookReport,
+		}
+	}
+
 	var res *InitResult
 	switch targetLayout {
 	case LayoutBare:
@@ -317,6 +335,9 @@ func (m *Manager) InitWithOptions(ctx context.Context, target string, opts InitO
 	}
 	if wsPath != "" {
 		res.VSCodeWorkspace = wsPath
+	}
+	if hookReport.HasFindings() {
+		res.HookWarnings = hookReport
 	}
 	return res, nil
 }
